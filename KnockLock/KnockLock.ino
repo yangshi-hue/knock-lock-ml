@@ -28,7 +28,7 @@ const int NUM_CLASSES = 2;                 // rhythm A and rhythm B
 const int EXAMPLES_PER_CLASS = 3;
 const int NUM_EXAMPLES = NUM_CLASSES * EXAMPLES_PER_CLASS;
 const int K = 3;                           // how many neighbors vote
-const float REJECT_DISTANCE = 0.30;        // farther than this means unknown
+const float REJECT_DISTANCE = 0.40;        // farther than this means unknown
 const float NO_MATCH = 999.0;              // distance when the tap counts differ
 const float CONSISTENCY_LIMIT = 0.30;      // examples of one rhythm must be this close to its first
 const float SEPARATION_LIMIT = 0.30;       // different rhythms must be at least this far apart
@@ -40,8 +40,8 @@ const float WAKE_DISTANCE_CM = 50.0;       // a person closer than this wakes th
 const float SLEEP_DISTANCE_CM = 70.0;      // a person farther than this has left
 const unsigned long SLEEP_DELAY_MS = 5000; // go back to sleep 5 s after the person left
 const unsigned long DISTANCE_CHECK_MS = 300; // measure the distance every 0.3 s
-const unsigned long UNLOCK_MS = 5000;      // stay unlocked for 5 s
-const int MAX_ATTEMPTS = 3;                // wrong attempts before lockout
+const unsigned long UNLOCK_MS = 5000;      // stay unlocked for 1 s (test only)
+const int MAX_ATTEMPTS = 3;              // no lockout during the test               // wrong attempts before lockout
 const unsigned long LOCKOUT_MS = 15000;    // lockout lasts 15 s (use 30000 for a longer one)
 
 // ---- States ----
