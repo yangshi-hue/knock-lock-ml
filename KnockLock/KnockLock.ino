@@ -1,7 +1,8 @@
-// Step 5: training mode, then a k-NN classifier in lock mode.
+// Step 6: k-NN rhythm lock with preloaded rhythms. The MODE button retrains.
 
 const int PIEZO_PIN = A0;       // knock sensor
 const int TAP_BTN = 22;         // backup tap button
+const int MODE_BTN = 23;        // press to retrain the rhythms
 const int BUZZER = 7;
 const int LED_GREEN = 4;
 const int LED_RED = 5;
@@ -9,13 +10,11 @@ const int LED_YELLOW = 6;
 
 const int KNOCK_THRESHOLD = 150;           // piezo reading that counts as a knock
 const unsigned long TAP_LOCKOUT_MS = 100;  // ignore the sensor for 100 ms after a tap
-const unsigned long END_TIMEOUT_MS = 2500; // the rhythm ends after 1.5 s of silence
+const unsigned long END_TIMEOUT_MS = 2500; // the rhythm ends after 2.5 s of silence
 const int MAX_TAPS = 6;                    // the most taps per rhythm
 const int MAX_GAPS = MAX_TAPS - 1;
 const int MIN_TAPS = 3;                    // fewer taps carry no information
-const int TRAIN_TAPS = 4;  
-const float CONSISTENCY_LIMIT = 0.30;  // examples of one rhythm must be this close to its first example
-const float SEPARATION_LIMIT = 0.30;   // examples of different rhythms must be at least this far apart                // every training example must have exactly 4 taps
+const int TRAIN_TAPS = 4;                  // every training example has exactly 4 taps
 
 const int NUM_CLASSES = 2;                 // rhythm A and rhythm B
 const int EXAMPLES_PER_CLASS = 3;
@@ -24,6 +23,8 @@ const int NUM_EXAMPLES = NUM_CLASSES * EXAMPLES_PER_CLASS;
 const int K = 3;                           // how many neighbors vote
 const float REJECT_DISTANCE = 0.30;        // farther than this means unknown
 const float NO_MATCH = 999.0;              // distance when the tap counts differ
+const float CONSISTENCY_LIMIT = 0.30;      // examples of one rhythm must be this close to its first
+const float SEPARATION_LIMIT = 0.30;       // different rhythms must be at least this far apart
 
 unsigned long tapTimes[MAX_TAPS];   // time of each tap in the current rhythm
 int tapCount = 0;
@@ -31,13 +32,22 @@ int tapCount = 0;
 float curRatios[MAX_GAPS];          // ratios of the rhythm just tapped
 int curGaps = 0;
 
-float exRatios[NUM_EXAMPLES][MAX_GAPS];  // training data: ratios
-int exGaps[NUM_EXAMPLES];                // training data: number of gaps
-int exLabel[NUM_EXAMPLES];               // training data: 0 = A, 1 = B
-int slot = 0;                            // which example we are recording
-bool trained = false;                    // true when all examples are stored
+// The training data, preloaded from your good training run.
+// Rhythm A = tap tap (pause) tap tap. Rhythm B = tap tap tap (pause) tap.
+float exRatios[NUM_EXAMPLES][MAX_GAPS] = {
+  {0.06, 0.87, 0.07, 0, 0},   // A
+  {0.06, 0.88, 0.06, 0, 0},   // A
+  {0.10, 0.82, 0.07, 0, 0},   // A
+  {0.09, 0.09, 0.82, 0, 0},   // B
+  {0.16, 0.15, 0.69, 0, 0},   // B
+  {0.13, 0.12, 0.75, 0, 0}    // B
+};
+int exGaps[NUM_EXAMPLES] = {3, 3, 3, 3, 3, 3};   // number of gaps in each example
+int exLabel[NUM_EXAMPLES] = {0, 0, 0, 1, 1, 1};  // 0 = A, 1 = B
+int slot = 0;                                    // which example we are recording
+bool trained = true;                             // true = lock mode, false = training mode
 
-float bestDist = NO_MATCH;               // distance to the nearest example
+float bestDist = NO_MATCH;                       // distance to the nearest example
 
 // Returns true once per tap, from the piezo or the button.
 bool tapDetected() {
@@ -59,7 +69,19 @@ bool tapDetected() {
   return tap;
 }
 
-// Records taps. Returns true when a rhythm has just ended (1.5 s of silence).
+// Returns true once each time the MODE button is pressed.
+bool modePressed() {
+  static int lastMode = HIGH;
+  static unsigned long lastChange = 0;
+  unsigned long now = millis();
+  int m = digitalRead(MODE_BTN);
+  bool pressed = (m == LOW && lastMode == HIGH && now - lastChange > 50);
+  if (m != lastMode) lastChange = now;
+  lastMode = m;
+  return pressed;
+}
+
+// Records taps. Returns true when a rhythm has just ended (2.5 s of silence).
 bool captureRhythm() {
   unsigned long now = millis();
 
@@ -136,6 +158,7 @@ float rhythmDistance(int ex) {
   }
   return sum;
 }
+
 // Checks whether the rhythm just tapped is a good training example.
 bool validExample() {
   computeRatios();
@@ -231,21 +254,39 @@ void recognise() {
   Serial.println("---");
 }
 
+// Switches to training mode and starts again from the first example.
+void startTraining() {
+  trained = false;
+  slot = 0;
+  tapCount = 0;
+  digitalWrite(LED_YELLOW, HIGH);   // yellow on = training mode
+  Serial.println("TRAINING MODE. Record all 6 examples, 4 taps each.");
+  Serial.println("A = tap tap (pause) tap tap.  B = tap tap tap (pause) tap.");
+  promptNext();
+}
+
 void setup() {
   Serial.begin(9600);
   pinMode(TAP_BTN, INPUT_PULLUP);
+  pinMode(MODE_BTN, INPUT_PULLUP);
   pinMode(BUZZER, OUTPUT);
   pinMode(LED_GREEN, OUTPUT);
   pinMode(LED_RED, OUTPUT);
   pinMode(LED_YELLOW, OUTPUT);
 
-  digitalWrite(LED_YELLOW, HIGH);   // yellow on = training mode
-  Serial.println("TRAINING MODE. Use 4 taps per rhythm.");
-  Serial.println("A = tap tap (pause) tap tap.  B = tap tap tap (pause) tap.");
-  promptNext();
+  Serial.println("LOCK MODE with preloaded rhythms.");
+  printTable();
+  Serial.println("Tap a rhythm to test it. Press MODE (D23) to retrain.");
+  Serial.println("---");
 }
 
 void loop() {
+  // The MODE button starts retraining (only from lock mode, between rhythms).
+  if (trained && tapCount == 0 && modePressed()) {
+    startTraining();
+    return;
+  }
+
   if (!captureRhythm()) return;     // keep waiting until a rhythm has ended
 
   if (tapCount < MIN_TAPS) {
